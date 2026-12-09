@@ -75,14 +75,14 @@ import os
         }
         for key in [partition, hex("060e2b34020501010d01020101020100")] {
             let r = try parse(movie(metadata(sdr),key:key))
-            precondition(r.descriptors[0].normalized == [.transfer:["BT.709"], .primaries:["BT.709"], .matrix:["BT.709"]]); checks += 1
+            precondition(r.descriptors[0].normalized == [.transfer:["SDR"], .primaries:["BT.709"], .matrix:["ITU_R_709_2"]]); checks += 1
         }
         let integrated = await MediaExtractor.extractVideoMetadata(from: file)
         precondition(integrated?.colorMetadata?.gammaPresentation?.value == "BT.709")
         precondition(integrated?.colorMetadata?.gamutPresentation?.labelKey == "hover.video.signalPrimaries")
         precondition(integrated?.colorMetadata?.values(.captureGamut).isEmpty == true)
         let remapped = try parse(movie(metadata(hlg,remap:true)))
-        precondition(remapped.descriptors[0].normalized == [.transfer:["HLG"], .primaries:["BT.2020"], .matrix:["BT.2020 NCL"]]); checks += 1
+        precondition(remapped.descriptors[0].normalized == [.transfer:["HLG"], .primaries:["BT.2020"], .matrix:["ITU_R_2020"]]); checks += 1
         var unknown = sdr; unknown[1] = "060E2B34010101060401010103030000"
         let u = try parse(movie(metadata(unknown)))
         precondition(u.descriptors[0].normalized[.primaries] == nil && u.descriptors[0].raw[.primaries] == [unknown[1]]); checks += 1
@@ -128,7 +128,12 @@ import os
                 precondition(model.presentationValue(.transfer) == gamma && model.presentationValue(.primaries) == primaries)
                 if second[2] == sdr[2] { precondition(!model.values(.matrix).isEmpty) }
             }
-            if second == hlg {
+            if second == sdr {
+                precondition(fromAV?.state(.transfer) == .recognized("SDR"))
+                precondition(fromAV?.state(.primaries) == .recognized("BT.709"))
+            } else if second == hlg {
+                precondition(fromAV?.state(.transfer) == .conflict)
+                precondition(fromAV?.state(.primaries) == .conflict)
                 for tracks in [[[av], [av]], [[av, av]]] {
                     let multi = CoreMediaLogMetadata.extract(tracks: tracks, canonMXF: result.descriptors)
                     precondition(multi?.presentationValue(.transfer) == nil && multi?.gamutPresentation == nil)

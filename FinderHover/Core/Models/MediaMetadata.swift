@@ -403,6 +403,10 @@ nonisolated struct VideoColorMetadata: Sendable {
             return ("hover.video.Gamma", capture)
         }
         if let lookGammaDisplayName { return ("hover.video.gammaLook", lookGammaDisplayName) }
+        if case let .recognized(mode) = state(.colorMode),
+           values(.colorMode).contains(where: { if case .djiMetadata = $0.origin { true } else { false } }) {
+            return ("hover.video.djiColorMode", mode)
+        }
         if values(.transfer).contains(where: { if case .canonMXFSignal = $0.origin { true } else { false } }),
            let transfer = presentationValue(.transfer) { return ("hover.video.signalTransfer", transfer) }
         if let value = presentationValue(.gamma) { return ("hover.video.Gamma", value) }
@@ -522,11 +526,21 @@ nonisolated struct VideoColorMetadata: Sendable {
             }
             if case .djiMetadata = item.origin, field == .gamma {
                 switch item.raw {
+                case "0": return "Default"
+                case "1": return "D-Cinelike"
                 case "2": return "D-Log"
                 case "4": return "Rec.709"
                 case "9": return "HLG"
                 case "19": return "D-Log M"
                 case "22": return "D-Log 2"
+                default: break
+                }
+            }
+            if case .canonMXFSignal = item.origin {
+                switch (field, item.raw.uppercased()) {
+                case (.transfer, "060E2B34040101010401010101020000"): return "BT.709"
+                case (.matrix, "060E2B34040101010401010102020000"): return "BT.709"
+                case (.matrix, "060E2B340401010D0401010102060000"): return "BT.2020 NCL"
                 default: break
                 }
             }

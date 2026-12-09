@@ -830,6 +830,7 @@
 "hover.video.Gamut" = "色域";
 "hover.video.colorMode" = "色彩模式 · GoPro";
 "hover.video.insta360ColorMode" = "色彩模式 · Insta360";
+"hover.video.djiColorMode" = "色彩模式 · DJI";
 "hover.video.goProGamma" = "伽瑪 / Log 描述檔 · GoPro 設定";
 "hover.video.gammaLook" = "伽瑪 · Look";
 "hover.video.primariesLook" = "色彩原色 · Look";

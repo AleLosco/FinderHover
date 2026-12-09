@@ -830,6 +830,7 @@
 "hover.video.Gamut" = "色域";
 "hover.video.colorMode" = "カラー モード · GoPro";
 "hover.video.insta360ColorMode" = "カラー モード · Insta360";
+"hover.video.djiColorMode" = "カラー モード · DJI";
 "hover.video.goProGamma" = "ガンマ / Log プロファイル · GoPro 設定";
 "hover.video.gammaLook" = "ガンマ · ルック";
 "hover.video.primariesLook" = "色の三原色 · ルック";

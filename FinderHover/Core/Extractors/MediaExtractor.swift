@@ -563,7 +563,7 @@ nonisolated enum MediaExtractor {
             let schema = track.headers.first?.schema ?? "unknown"
             let origin = VideoColorMetadata.Origin.djiMetadata(schema: schema, track: track.index, complete: track.scanComplete)
             for item in track.observations {
-                let field: VideoColorMetadata.Field = (item.raw == 0 || item.raw == 1) ? .colorMode : .gamma
+                let field: VideoColorMetadata.Field = (!result.conflicting && (item.raw == 0 || item.raw == 1)) ? .colorMode : .gamma
                 observations.append(VideoColorMetadata.Observation(origin: origin, field: field, raw: String(item.raw)))
             }
             if allowSummary, track.scanComplete, track.supported, track.declarationAtStart,
@@ -599,7 +599,10 @@ nonisolated enum MediaExtractor {
                                                    insta360Result: Insta360ColorMetadata.Result?,
                                                    djiResult: DJIColorMetadata.Result? = nil,
                                                    containerFormat: String) -> VideoMetadata? {
-        guard goProResult != nil || insta360Result?.recognized == true || djiResult?.colorConsensusMode != nil || djiResult?.conflicting == true else { return nil }
+        let hasDJIObservations = djiResult.map {
+            !$0.globals.isEmpty || $0.tracks.contains { !$0.observations.isEmpty }
+        } ?? false
+        guard goProResult != nil || insta360Result?.recognized == true || hasDJIObservations else { return nil }
         let (goProObservations, goProOrigins) = goProColorObservations(goProResult)
         let color = combinedColorMetadata(coreMedia: nil, goProResult: goProResult,
                                           insta360Result: insta360Result,

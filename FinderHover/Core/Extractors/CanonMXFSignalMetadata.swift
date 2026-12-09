@@ -61,9 +61,9 @@ nonisolated enum CanonMXFSignalMetadata {
     ]
     // SMPTE registration ULs, matched in full; unlisted values remain raw only.
     private static let values: [Field: [String: String]] = [
-        .transfer: ["060E2B34040101010401010101020000": "BT.709", "060E2B340401010D04010101010B0000": "HLG"],
+        .transfer: ["060E2B34040101010401010101020000": "SDR", "060E2B340401010D04010101010B0000": "HLG"],
         .primaries: ["060E2B34040101060401010103030000": "BT.709", "060E2B340401010D0401010103040000": "BT.2020"],
-        .matrix: ["060E2B34040101010401010102020000": "BT.709", "060E2B340401010D0401010102060000": "BT.2020 NCL"]
+        .matrix: ["060E2B34040101010401010102020000": "ITU_R_709_2", "060E2B340401010D0401010102060000": "ITU_R_2020"]
     ]
     static func normalize(_ field: Field, _ ul: String) -> String? { values[field]?[ul.uppercased()] }
     static func read(_ url: URL, shouldCancel: @escaping () -> Bool = { false }) throws -> Result {

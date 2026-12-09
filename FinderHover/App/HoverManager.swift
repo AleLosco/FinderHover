@@ -348,17 +348,19 @@ class HoverManager: ObservableObject {
 
                 // Final staleness gate: Quick Look not up, no context menu open, and cursor still on this file.
                 FinderInteraction.isQuickLookVisible { [weak self] quickLookVisible in
-                    guard let self = self, !quickLookVisible else {
-                        self?.pendingMetadataPath = nil
+                    guard let self = self else { return }
+                    guard self.isMetadataRequestCurrent(requestToken) else { return }
+                    guard !quickLookVisible else {
+                        self.pendingMetadataPath = nil
                         return
                     }
-                    guard self.isMetadataRequestCurrent(requestToken) else { return }
                     FinderInteraction.isContextMenuOpen(bypassCache: true) { [weak self] menuOpen in
-                        guard let self = self, !menuOpen else {
-                            self?.pendingMetadataPath = nil
+                        guard let self = self else { return }
+                        guard self.isMetadataRequestCurrent(requestToken) else { return }
+                        guard !menuOpen else {
+                            self.pendingMetadataPath = nil
                             return
                         }
-                        guard self.isMetadataRequestCurrent(requestToken) else { return }
                         FinderInteraction.getFileAtMousePosition(self.lastMouseLocation) { [weak self] currentPath in
                             guard let self = self else { return }
                             guard self.isMetadataRequestCurrent(requestToken) else { return }

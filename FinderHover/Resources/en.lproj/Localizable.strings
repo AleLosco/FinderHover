@@ -830,6 +830,7 @@
 "hover.video.Gamut" = "Color gamut";
 "hover.video.colorMode" = "Color mode · GoPro";
 "hover.video.insta360ColorMode" = "Color mode · Insta360";
+"hover.video.djiColorMode" = "Color mode · DJI";
 "hover.video.goProGamma" = "Gamma / Log profile · GoPro setting";
 "hover.video.gammaLook" = "Gamma · Look";
 "hover.video.primariesLook" = "Primaries · Look";

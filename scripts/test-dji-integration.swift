@@ -74,6 +74,40 @@ struct DJIIntegrationTests {
               && timedMeta?.colorMetadata?.gammaPresentation?.value == "D-Log M",
               "Timed djmd D-Log M reaches gammaPresentation")
 
+        // Conflicting DJI modes (19=D-Log M and 0=Default) on one djmd track must not surface unambiguous D-Log M.
+        let s19 = pb(1, pb(1, pb(1, Data("dvtm_oq101.proto".utf8)) + pb(2, Data("02.01.13".utf8))))
+            + pb(2, pb(1, scalar(2, 0)) + pb(4, scalar(1, 19)))
+        let s0 = pb(2, pb(1, scalar(2, 0)) + pb(4, Data()))
+        let sz2 = box("stsz", be(0) + be(0) + be(2) + be(UInt64(s19.count)) + be(UInt64(s0.count)))
+        let sc2 = box("stsc", be(0) + be(1) + be(1) + be(2) + be(1))
+        let ph2 = box("stco", be(0) + be(1) + be(0))
+        let moovPh2 = box("moov", box("trak", box("mdia", hdlr + box("minf", box("stbl", stsd + sz2 + sc2 + ph2)))))
+        let stco2 = box("stco", be(0) + be(1) + be(UInt64(moovPh2.count + 8)))
+        let conflictURL = try write("osmo360-conflict.mp4",
+                                    box("moov", box("trak", box("mdia", hdlr + box("minf", box("stbl", stsd + sz2 + sc2 + stco2)))))
+                                        + box("mdat", s19 + s0))
+        let conflictMeta = await MediaExtractor.extractVideoMetadata(from: conflictURL)
+        check(conflictMeta?.djiColor?.conflicting == true && conflictMeta?.colorMetadata?.state(.gamma) == .conflict,
+              "Mixed DJI mode 19 and 0 surfaces as gamma conflict")
+
+        // Recognized DJI colorMode (1=D-Cinelike) uses DJI color mode provenance label.
+        let dCinelike = VideoColorMetadata(observations: [
+            .init(origin: .djiMetadata(schema: "dvtm_oq101.proto", track: 1, complete: true), field: .colorMode, raw: "1")
+        ], summaryOrigins: [.djiMetadata(schema: "dvtm_oq101.proto", track: 1, complete: true)])
+        check(dCinelike?.gammaPresentation?.labelKey == "hover.video.djiColorMode"
+              && dCinelike?.gammaPresentation?.value == "D-Cinelike",
+              "DJI D-Cinelike uses DJI colorMode provenance label")
+
+        // Fragmented DJI metadata-only file retains observations without exposing a clip-wide gamma.
+        let fragMeta = box("meta", box("hdlr", be(0) + be(0) + Data("mdta".utf8))
+            + box("keys", be(0) + be(1) + box("mdta", Data("com.dji.camera.ColorGammaSxS".utf8)))
+            + box("ilst", be(UInt64(16 + 6 + 8)) + be(1) + box("data", be(1) + be(0) + Data("D-Log2".utf8))))
+        let fragURL = try write("fragmented-dji.mp4", box("moov", fragMeta + box("mvex", Data())))
+        let fragResult = await MediaExtractor.extractVideoMetadata(from: fragURL)
+        check(fragResult != nil && fragResult?.djiColor?.colorConsensusMode == nil
+              && fragResult?.colorMetadata?.gammaPresentation == nil,
+              "Fragmented DJI file keeps VideoMetadata without clip-wide gamma")
+
         // Conflicting QuickTime + djmd sources must not pick a single profile.
         let conflict = VideoColorMetadata(observations: [
             .init(origin: .djiQuickTime, field: .gamma, raw: "D-Log"),
