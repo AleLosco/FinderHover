@@ -141,6 +141,12 @@ struct SonyModelIntegration {
     static func main() async {
         guard CommandLine.arguments.count == 2 else { exit(64) }
         let url = URL(fileURLWithPath: CommandLine.arguments[1])
+        let logReads = ProcessInfo.processInfo.environment["FH_LOG_READ_RANGES"] == "1"
+        if logReads {
+            SonyNRTMParser.didReadRange.withLock {
+                $0 = { range in print("READ_RANGE=\(range.lowerBound)..\(range.upperBound)") }
+            }
+        }
         guard let values = await SonyNRTMParser.extract(from: url) else { print("PARSE_FAILED"); exit(1) }
         let secondRead = await SonyNRTMParser.extract(from: url)
         guard values == secondRead else { print("CACHE_MISMATCH"); exit(1) }
@@ -162,7 +168,7 @@ struct SonyModelIntegration {
         print("CODING=\(color?.codingEquations.joined(separator: "|") ?? "missing")")
     }
 }''', encoding="utf-8")
-        integration_command = [swiftc, "-swift-version", "5", "-default-isolation", "MainActor",
+        integration_command = [swiftc, "-D", "FINDERHOVER_TEST_READS", "-swift-version", "5", "-default-isolation", "MainActor",
                                "-target", TARGET, "-module-cache-path", str(module_cache),
                                str(PARSER.with_name("RegularMetadataFile.swift")), str(PARSER), str(MODEL), str(ARRI_MXF), str(CANON_MXF), str(GOPRO_GPMF), str(INSTA360), str(DJI_COLOR), str(integration_source), "-o", str(cls.integration_binary)]
         integration_result = subprocess.run(integration_command, text=True, capture_output=True, timeout=120)
@@ -396,9 +402,11 @@ struct SonyModelIntegration {
         self.__class__.serial += 1
         path = Path(self.temp.name) / f"sparse-large-mdat-{self.serial}.mp4"
         mdat_payload_size = 256 * 1024 * 1024
+        header_prefix = ftyp() + moov()
+        mdat_payload_start = len(header_prefix) + 8
+        mdat_payload_end = mdat_payload_start + mdat_payload_size
         with path.open("wb") as fixture:
-            fixture.write(ftyp())
-            fixture.write(moov())
+            fixture.write(header_prefix)
             fixture.write((mdat_payload_size + 8).to_bytes(4, "big"))
             fixture.write(b"mdat")
             fixture.seek(mdat_payload_size - 1, os.SEEK_CUR)
@@ -408,6 +416,24 @@ struct SonyModelIntegration {
         read = re.search(r"read (\d+) bytes; mdat and unknown payloads were skipped", output)
         self.assertIsNotNone(read, output)
         self.assertLess(int(read.group(1)), 10_000)
+
+        env = os.environ.copy()
+        env["FH_LOG_READ_RANGES"] = "1"
+        range_result = subprocess.run(
+            [str(self.integration_binary), str(path)],
+            text=True, capture_output=True, timeout=10, env=env,
+        )
+        self.assertEqual(range_result.returncode, 0, range_result.stdout + range_result.stderr)
+        ranges = [
+            (int(m.group(1)), int(m.group(2)))
+            for m in re.finditer(r"READ_RANGE=(\d+)\.\.(\d+)", range_result.stdout)
+        ]
+        self.assertTrue(ranges, range_result.stdout)
+        for start, end in ranges:
+            self.assertFalse(
+                start < mdat_payload_end and end > mdat_payload_start,
+                f"Read range {start}..{end} intersected mdat payload {mdat_payload_start}..{mdat_payload_end}",
+            )
 
 
 if __name__ == "__main__":

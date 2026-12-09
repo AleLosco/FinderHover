@@ -5,7 +5,7 @@ cd "$(dirname "$0")/.."
 scratch=$(mktemp -d)
 trap 'rm -rf "$scratch"' EXIT
 mkdir "$scratch/home"
-env HOME="$scratch/home" /bin/bash scripts/test-video-color.sh > "$scratch/output" || {
+env HOME="$scratch/home" VIDEO_COLOR_SAMPLES_DIR="" /bin/bash scripts/test-video-color.sh > "$scratch/output" || {
     status=$?
     cat "$scratch/output"
     exit "$status"

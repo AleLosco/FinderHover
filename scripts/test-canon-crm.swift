@@ -198,14 +198,20 @@ import Foundation
 
         let tinyUnknownRecord = le(8) + le(0x12345678)
         let fullSample = sample(Array(repeating: tinyUnknownRecord, count: 256))
+        let recordBudgetFixture = movie(Array(repeating: fullSample, count: 257))
         do {
-            _ = try parse(movie(Array(repeating: fullSample, count: 257)))
+            _ = try parse(recordBudgetFixture)
             preconditionFailure("Global record budget was not enforced")
-        } catch { }
+        } catch {
+            precondition(String(describing: error) == "budget", "Expected budget error, got \(error)")
+        }
+        let sampleBudgetFixture = movie(Array(repeating: sample([pack(9, 3)]), count: 4097))
         do {
-            _ = try parse(movie(Array(repeating: sample([pack(9, 3)]), count: 4097)))
+            _ = try parse(sampleBudgetFixture)
             preconditionFailure("Sample-count budget was not enforced")
-        } catch { }
+        } catch {
+            precondition(String(describing: error) == "budget", "Expected budget error, got \(error)")
+        }
 
         try expectMalformed(Data([0, 0, 0, 4]) + Data("moov".utf8), temp)
         try expectMalformed(movie([sample([pack(9, 3)])]).dropLast(), temp)

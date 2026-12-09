@@ -56,11 +56,11 @@ nonisolated enum QuickTimeMovieMetadata {
                 return true // Other container; AVFoundation still gets forbidAll.
             }
         }
-        let movies = try reader.children(0..<end).filter { $0.kind == 0x6d6f6f76 }
+        let movies = try reader.children(0..<end, allowTrailingBytes: true).filter { $0.kind == 0x6d6f6f76 }
         guard !movies.isEmpty else { return false }
         for movie in movies {
             let children = try reader.children(movie.payload)
-            guard !children.contains(where: { $0.kind == 0x726d7261 || $0.kind == 0x636d6f76 }) else { return false } // rmra, cmov
+            guard !children.contains(where: { $0.kind == 0x726d7261 }) else { return false } // rmra
             var parents = children.filter { $0.kind == 0x7472616b }
             for kind: UInt32 in [0x6d646961, 0x6d696e66, 0x64696e66, 0x64726566] { // mdia/minf/dinf/dref
                 var matches: [Box] = []
@@ -121,9 +121,10 @@ nonisolated enum QuickTimeMovieMetadata {
             return Box(kind: kind, payload: p+header..<p+size)
         }
 
-        mutating func children(_ range: Range<UInt64>) throws -> [Box] {
+        mutating func children(_ range: Range<UInt64>, allowTrailingBytes: Bool = false) throws -> [Box] {
             var boxes: [Box] = [], p = range.lowerBound
             while p < range.upperBound {
+                if allowTrailingBytes, range.upperBound - p < 8 { break }
                 let child = try box(at: p, end: range.upperBound)
                 boxes.append(child)
                 p = child.payload.upperBound

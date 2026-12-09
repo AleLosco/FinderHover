@@ -599,7 +599,7 @@ nonisolated enum MediaExtractor {
                                                    insta360Result: Insta360ColorMetadata.Result?,
                                                    djiResult: DJIColorMetadata.Result? = nil,
                                                    containerFormat: String) -> VideoMetadata? {
-        guard goProResult != nil || insta360Result?.recognized == true || djiResult?.colorConsensusMode != nil else { return nil }
+        guard goProResult != nil || insta360Result?.recognized == true || djiResult?.colorConsensusMode != nil || djiResult?.conflicting == true else { return nil }
         let (goProObservations, goProOrigins) = goProColorObservations(goProResult)
         let color = combinedColorMetadata(coreMedia: nil, goProResult: goProResult,
                                           insta360Result: insta360Result,

@@ -1,4 +1,6 @@
-// Compile with MediaMetadata.swift, CoreMediaLogMetadata.swift and NikonPictureControl.swift.
+// Compile with RegularMetadataFile.swift, MediaMetadata.swift, ARRIMXFColorEncoding.swift,
+// CanonMXFSignalMetadata.swift, CoreMediaLogMetadata.swift, DJIColorMetadata.swift,
+// GoProGPMFColorMetadata.swift, Insta360ColorMetadata.swift and NikonPictureControl.swift.
 // Optional arguments: paths to original Z8 N-Log and Flat clips, in that order.
 import Foundation
 import AVFoundation

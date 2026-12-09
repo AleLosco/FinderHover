@@ -46,9 +46,12 @@ nonisolated enum CanonMXFSignalMetadata {
     private static let partitions = [Data(hex: "060e2b34020501010d01020101020100")!, Data(hex: "060e2b34020501010d01020101020400")!]
     private static let primer = Data(hex: "060e2b34020501010d01020101050100")!
     private static let pictureDescriptors: Set<Data> = [
-        Data(hex: "060e2b34025301010d01010101012800")!, // CDCI
-        Data(hex: "060e2b34025301010d01010101012900")!, // RGBA
-        Data(hex: "060e2b34025301010d01010101015100")!  // MPEG Video
+        Data(hex: "060e2b34025301010d01010101012800")!, // CDCI (fixed 2+2)
+        Data(hex: "060e2b34025301010d01010101012900")!, // RGBA (fixed 2+2)
+        Data(hex: "060e2b34025301010d01010101015100")!, // MPEG Video (fixed 2+2)
+        Data(hex: "060e2b34021301010d01010101012800")!, // CDCI (2-byte tag + BER length)
+        Data(hex: "060e2b34021301010d01010101012900")!, // RGBA (2-byte tag + BER length)
+        Data(hex: "060e2b34021301010d01010101015100")!  // MPEG Video (2-byte tag + BER length)
     ]
     private static let linkedTrackIDProperty = Data(hex: "060e2b34010101050601010305000000")!
     private static let propertyUL: [UInt16: Data] = [
@@ -95,12 +98,29 @@ nonisolated enum CanonMXFSignalMetadata {
                 }
             } else if pictureDescriptors.contains(k.key) {
                 guard k.value.count <= 1024*1024 else { throw Error.limit }
+                let usesBERLength = k.key[5] == 0x13
                 var linkedTrackID: UInt32?
                 var raw: [Field:[String]] = [:]; var q=k.value.lowerBound
                 while q < k.value.upperBound {
-                    guard k.value.upperBound-q >= 4 else { throw malformed("truncated local item header remaining=\(k.value.upperBound-q)", phase: "local-set", offset: q) }
-                    let th=try r.read(q,4,shouldCancel); let tag=UInt16(be(th,0,2)), len=UInt64(be(th,2,2)); q += 4
-                    guard len <= k.value.upperBound-q else { throw malformed("local item length=\(len) exceeds payload remaining=\(k.value.upperBound-q) tag=0x\(String(tag,radix:16))", phase: "local-set", offset: q-4) }
+                    let tag: UInt16
+                    let len: UInt64
+                    if usesBERLength {
+                        guard k.value.upperBound - q >= 3 else { throw malformed("truncated BER local item header remaining=\(k.value.upperBound-q)", phase: "local-set", offset: q) }
+                        let th = try r.read(q, 3, shouldCancel)
+                        tag = UInt16(be(th, 0, 2)); q += 3
+                        let first = th[2]
+                        if first & 0x80 == 0 {
+                            len = UInt64(first)
+                        } else {
+                            let c = Int(first & 0x7f)
+                            guard c > 0, c <= 8, k.value.upperBound - q >= UInt64(c) else { throw malformed("invalid BER local item length count=\(c)", phase: "local-set", offset: q - 3) }
+                            len = be(try r.read(q, c, shouldCancel), 0, c); q += UInt64(c)
+                        }
+                    } else {
+                        guard k.value.upperBound-q >= 4 else { throw malformed("truncated local item header remaining=\(k.value.upperBound-q)", phase: "local-set", offset: q) }
+                        let th=try r.read(q,4,shouldCancel); tag=UInt16(be(th,0,2)); len=UInt64(be(th,2,2)); q += 4
+                    }
+                    guard len <= k.value.upperBound-q else { throw malformed("local item length=\(len) exceeds payload remaining=\(k.value.upperBound-q) tag=0x\(String(tag,radix:16))", phase: "local-set", offset: q) }
                     let property = primerMap[tag]
                     if property == linkedTrackIDProperty {
                         guard len == 4, linkedTrackID == nil else {

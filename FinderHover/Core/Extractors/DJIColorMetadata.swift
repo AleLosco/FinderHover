@@ -65,13 +65,14 @@ nonisolated enum DJIColorMetadata {
         let globals: [Global]
         let tracks: [Track]
         let bytesRead: Int
+        let fragmented: Bool
         let failure: String?
         /// Conservative whole-result consensus. Unsupported/debug/fragmented or
         /// incomplete sources prevent it; validated observations still survive.
         var consensusMode: String? {
             guard failure == nil else { return nil }
             if tracks.isEmpty {
-                guard !globals.isEmpty, globals.allSatisfy({ $0.mode != nil }), Set(globals.map(\.raw)).count == 1 else { return nil }
+                guard !fragmented, !globals.isEmpty, globals.allSatisfy({ $0.mode != nil }), Set(globals.map(\.raw)).count == 1 else { return nil }
                 return globals.first?.mode
             }
             guard
@@ -92,7 +93,7 @@ nonisolated enum DJIColorMetadata {
             guard failure == nil else { return nil }
             let djmdTracks = tracks.filter { $0.kind != "dbgi" }
             if djmdTracks.isEmpty {
-                guard !globals.isEmpty, globals.allSatisfy({ $0.mode != nil }), Set(globals.map(\.raw)).count == 1 else { return nil }
+                guard !fragmented, !globals.isEmpty, globals.allSatisfy({ $0.mode != nil }), Set(globals.map(\.raw)).count == 1 else { return nil }
                 return globals.first?.mode
             }
             guard djmdTracks.allSatisfy({ $0.scanComplete && $0.supported && $0.declarationAtStart && !$0.observations.isEmpty }) else {
@@ -303,13 +304,14 @@ nonisolated enum DJIColorMetadata {
         var r = Reader(file: file, size: try file.seekToEnd(), limits: limits, cancel: shouldCancel)
         var tracks: [Track] = [], failure: String?
         var globals: [Global] = []
+        var fragmented = false
         do {
             let top = try r.boxes(0..<r.size)
             let mdats = top.filter { $0.type == 0x6d646174 }.map(\.payload)
             let movie = try r.unique(0x6d6f6f76, top)
             let children = try r.boxes(movie.payload)
             try readGlobals(children, globals: &globals, reader: &r)
-            let fragmented = top.contains { $0.type == 0x6d6f6f66 } || children.contains { $0.type == 0x6d766578 }
+            fragmented = top.contains { $0.type == 0x6d6f6f66 } || children.contains { $0.type == 0x6d766578 }
             for (ti, box) in children.filter({ $0.type == 0x7472616b }).enumerated() {
                 var track = Track(index: ti)
                 do {
@@ -362,7 +364,7 @@ nonisolated enum DJIColorMetadata {
         } catch is CancellationError { throw CancellationError() }
         catch { failure = String(describing: error) }
         if shouldCancel() { throw CancellationError() }
-        return Result(globals: globals, tracks: tracks, bytesRead: r.bytesRead, failure: failure)
+        return Result(globals: globals, tracks: tracks, bytesRead: r.bytesRead, fragmented: fragmented, failure: failure)
     }
     /// Same keys/ilst layout used by the existing ARRI reader, using this
     /// reader's aggregate budget and injectable cancellation; no ARRI changes.
@@ -416,6 +418,8 @@ nonisolated enum DJIColorMetadata {
             let tag = Int(key >> 3), wire = Int(key & 7)
             guard tag > 0 else { throw Invalid.structure }
             if tag == 3, wire == 2 {
+                guard r.fieldsRead < r.limits.protobufFields else { throw Invalid.budget }
+                r.fieldsRead += 1
                 let len = try decodeVarint(peek, cursor: &pos, upperBound: peek.count)
                 guard len <= end - cursor - UInt64(pos) else { throw Invalid.structure }
                 cursor += UInt64(pos) + len

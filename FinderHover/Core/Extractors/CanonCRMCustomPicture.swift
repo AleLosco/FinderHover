@@ -122,8 +122,9 @@ nonisolated enum CanonCRMCustomPicture {
         var trackIndices: [Int] = []
         var totalSamples = 0
         var totalRecords = 0
-        var gammaComplete = true
-        var colorSpaceComplete = true
+        let fragmented = topLevel.contains { $0.type == 0x6d6f6f66 } || movieChildren.contains { $0.type == 0x6d766578 }
+        var gammaComplete = !fragmented
+        var colorSpaceComplete = !fragmented
 
         for (trackIndex, track) in movieChildren.filter({ $0.type == trak }).enumerated() {
             if shouldCancel() { throw CancellationError() }

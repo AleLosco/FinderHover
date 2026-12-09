@@ -1,6 +1,9 @@
 // Read-only ISO BMFF/MP4 parser for Sony non-real-time metadata XML.
 
 import Foundation
+#if FINDERHOVER_TEST_READS
+import os
+#endif
 
 nonisolated private let maximumDepth = 32
 nonisolated private let maximumBoxes = 50_000
@@ -38,6 +41,11 @@ nonisolated private final class MP4Reader {
         fileSize = try handle.seekToEnd()
     }
 
+    init(handle: FileHandle) throws {
+        self.handle = handle
+        fileSize = try handle.seekToEnd()
+    }
+
     deinit { try? handle.close() }
 
     func bytes(at offset: UInt64, count: Int) throws -> Data {
@@ -53,6 +61,9 @@ nonisolated private final class MP4Reader {
             throw ParseFailure.invalid("Short read at offset 0x\(String(offset, radix: 16))")
         }
         bytesRead += UInt64(data.count)
+        #if FINDERHOVER_TEST_READS
+        SonyNRTMParser.didReadRange.withLock { $0 }?(offset..<(offset + UInt64(data.count)))
+        #endif
         return data
     }
 
@@ -321,17 +332,22 @@ nonisolated enum SonyNRTMParser {
     }
 
     private actor Cache {
-        enum Entry { case parsed(SonyNRTMColorValues?) }
+        enum Entry { case parsed(SonyNRTMColorValues) }
         private var entries: [CacheKey: Entry] = [:]
         private var insertionOrder: [CacheKey] = []
         private let capacity = 128
 
-        func value(for key: CacheKey, url: URL) -> SonyNRTMColorValues? {
+        func value(for key: CacheKey, handle: FileHandle) -> SonyNRTMColorValues? {
             guard !Task.isCancelled else { return nil }
             if case .parsed(let value) = entries[key] { return value }
-            // Serialize bounded cache misses on this actor. The read belongs to
-            // its caller; a cancelled miss must not poison the next lookup.
-            let value = try? SonyNRTMParser.parse(url: url)
+            // Serialize bounded cache misses on this actor. Read/parse failures
+            // are not cached; only valid parse results are retained.
+            let value: SonyNRTMColorValues
+            do {
+                value = try SonyNRTMParser.parse(reader: try MP4Reader(handle: handle))
+            } catch {
+                return nil
+            }
             guard !Task.isCancelled else { return nil }
             entries[key] = .parsed(value)
             insertionOrder.append(key)
@@ -343,22 +359,31 @@ nonisolated enum SonyNRTMParser {
     }
 
     private static let cache = Cache()
+    #if FINDERHOVER_TEST_READS
+    static let didReadRange = OSAllocatedUnfairLock<(@Sendable (Range<UInt64>) -> Void)?>(initialState: nil)
+    #endif
 
-    /// Cached extraction for the application path. Cache entries are invalidated
-    /// when file size or modification time changes; the actual parser always runs
-    /// on the cache actor and never reads `mdat` payloads.
+    /// Cached extraction for the application path. Cache entries are keyed by
+    /// the opened target file's identity, size, and modification time.
     static func extract(from url: URL) async -> SonyNRTMColorValues? {
-        guard let attributes = try? FileManager.default.attributesOfItem(atPath: url.path),
-              let size = (attributes[.size] as? NSNumber)?.uint64Value,
-              let modified = attributes[.modificationDate] as? Date else { return nil }
-        let key = CacheKey(path: url.standardizedFileURL.path, size: size,
-                           modificationTime: modified.timeIntervalSince1970)
-        return await cache.value(for: key, url: url)
+        guard let handle = try? RegularMetadataFile.open(url) else { return nil }
+        var st = stat()
+        guard fstat(handle.fileDescriptor, &st) == 0 else {
+            try? handle.close()
+            return nil
+        }
+        let mtime = TimeInterval(st.st_mtimespec.tv_sec) + TimeInterval(st.st_mtimespec.tv_nsec) / 1_000_000_000
+        let key = CacheKey(path: "\(st.st_dev):\(st.st_ino)", size: UInt64(max(0, st.st_size)),
+                           modificationTime: mtime)
+        return await cache.value(for: key, handle: handle)
     }
 
     /// Uncached parser entry point, also used by the synthetic fixture tests.
     static func parse(url: URL) throws -> SonyNRTMColorValues {
-        let reader = try MP4Reader(url: url)
+        try parse(reader: try MP4Reader(url: url))
+    }
+
+    private static func parse(reader: MP4Reader) throws -> SonyNRTMColorValues {
         guard reader.fileSize >= 8 else { throw ParseFailure.invalid("File is too small to contain an MP4 box") }
         let topLevel = try reader.parseBoxes(from: 0, to: reader.fileSize)
         guard topLevel.contains(where: { $0.type == "ftyp" || $0.type == "moov" }) else {

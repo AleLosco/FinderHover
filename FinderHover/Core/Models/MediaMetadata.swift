@@ -279,7 +279,23 @@ nonisolated struct VideoColorMetadata: Sendable {
     var lookGamma: VideoColorSignal<VideoLogProfile>? { signal(.lookGamma, as: VideoLogProfile.self) }
     var lookPrimaries: VideoColorSignal<VideoColorGamut>? { signal(.lookPrimaries, as: VideoColorGamut.self) }
     var gamut: VideoColorSignal<VideoColorGamut>? {
-        signal(.captureGamut, as: VideoColorGamut.self) ?? signal(.primaries, as: VideoColorGamut.self)
+        signal(.captureGamut, as: VideoColorGamut.self) ?? signalPrimariesGamut
+    }
+    private var captureGamutSignal: VideoColorSignal<VideoColorGamut>? {
+        signal(.captureGamut, as: VideoColorGamut.self)
+    }
+    private var signalPrimariesGamut: VideoColorSignal<VideoColorGamut>? {
+        let raw = values(.primaries).map(\.raw)
+        guard !raw.isEmpty else { return nil }
+        var classification: VideoColorGamut?
+        if case let .recognized(value) = state(.primaries) {
+            switch value {
+            case "BT.709": classification = .bt709
+            case "BT.2020": classification = .bt2020
+            default: break
+            }
+        }
+        return VideoColorSignal(originalValues: raw, classification: classification)
     }
     var codingEquations: [String] { values(.codingEquations).map(\.raw) }
     var yCbCrMatrices: [String] { values(.matrix).map(\.raw) }
@@ -398,6 +414,19 @@ nonisolated struct VideoColorMetadata: Sendable {
     /// remains independently displayable when timed GPMF is incomplete; a
     /// complete timed declaration must agree with it or the hover omits the
     /// ambiguous mode. The raw observations remain available either way.
+    private static func normalizedGoProMode(_ raw: String) -> String {
+        switch raw {
+        case "LOG": return "GP-Log"
+        case "GPLOG2": return "GP-Log2"
+        case "GOPRO", "VIBRANT": return "GoPro Color"
+        case "FLAT": return "Flat"
+        case "NATURAL": return "Natural"
+        case "HDR": return "HDR"
+        case "CINEMATIC": return "Cinematic"
+        default: return "raw:\(raw)"
+        }
+    }
+
     private var goProPresentation: (labelKey: String, value: String)? {
         let global = observations.compactMap { observation -> String? in
             guard observation.field == .gamma || observation.field == .colorMode else { return nil }
@@ -412,16 +441,17 @@ nonisolated struct VideoColorMetadata: Sendable {
         // Any observed disagreement is meaningful even if the timed scan could
         // not be completed. A global setting can stand on its own only when
         // observed timed values do not contradict it.
-        let allObserved = Set(global + timed.map { $0.0 })
+        let allObserved = Set(global.map(Self.normalizedGoProMode) + timed.map { Self.normalizedGoProMode($0.0) })
         guard allObserved.count == 1 else { return nil }
         let value: String
         if let globalValue = global.first {
-            guard Set(global).count == 1 else { return nil }
+            guard Set(global.map(Self.normalizedGoProMode)).count == 1 else { return nil }
             value = globalValue
         } else {
             guard goProTimedComplete, timed.allSatisfy({ $0.1 }) else { return nil }
             let completeTimed = timed.filter { $0.1 }.map { $0.0 }
-            guard !completeTimed.isEmpty, Set(completeTimed).count == 1, let completeValue = completeTimed.first else { return nil }
+            guard !completeTimed.isEmpty, Set(completeTimed.map(Self.normalizedGoProMode)).count == 1,
+                  let completeValue = completeTimed.first else { return nil }
             value = completeValue
         }
         switch value {
@@ -437,11 +467,11 @@ nonisolated struct VideoColorMetadata: Sendable {
     }
 
     var gamutPresentation: (labelKey: String, value: String)? {
-        if case .recognized = state(.captureGamut), let gamutDisplayName {
-            if let lookPrimariesDisplayName, lookPrimariesDisplayName != gamutDisplayName {
-                return ("hover.video.gamutCaptureLook", "\(gamutDisplayName) / \(lookPrimariesDisplayName)")
+        if case .recognized = state(.captureGamut), let captureDisplay = Self.gamutName(for: captureGamutSignal?.classification) {
+            if let lookPrimariesDisplayName, lookPrimariesDisplayName != captureDisplay {
+                return ("hover.video.gamutCaptureLook", "\(captureDisplay) / \(lookPrimariesDisplayName)")
             }
-            return ("hover.video.Gamut", gamutDisplayName)
+            return ("hover.video.Gamut", captureDisplay)
         }
         if case .conflict = state(.captureGamut) {
             let capture = presentationValue(.captureGamut) ?? ""
@@ -456,8 +486,8 @@ nonisolated struct VideoColorMetadata: Sendable {
         return nil
     }
 
-    var gamutDisplayName: String? {
-        switch gamut?.classification {
+    private static func gamutName(for classification: VideoColorGamut?) -> String? {
+        switch classification {
         case .bt709: return "BT.709"
         case .bt2020: return "BT.2020"
         case .canonCinemaGamut: return "Cinema Gamut"
@@ -469,11 +499,15 @@ nonisolated struct VideoColorMetadata: Sendable {
         }
     }
 
+    var gamutDisplayName: String? {
+        Self.gamutName(for: gamut?.classification)
+    }
+
     /// Project only observations in the summary scope. Distinct competing
     /// declarations stay visible together. Transfer names describe the curve.
     func presentationValue(_ field: Field) -> String? {
         if field == .gamma, let name = gammaDisplayName { return name }
-        if field == .captureGamut, let name = gamutDisplayName { return name }
+        if field == .captureGamut, let name = Self.gamutName(for: captureGamutSignal?.classification) { return name }
         let names = values(field).map { item in
             if item.origin == .arriQuickTime && field == .gamma && item.raw == "REC-709" { return "Rec.709" }
             if item.origin == .panasonicXML && field == .gamma && item.raw == "CINELIKE_D2" { return "Cinelike D2" }

@@ -29,9 +29,15 @@ nonisolated enum ARRIMXFColorEncoding {
 
     private enum Failure: Error { case malformed }
 
-    private static let partitionPackKey = Data(hex: "060e2b34020501010d01020101020100")!
+    private static let partitionPackKeys: Set<Data> = [
+        Data(hex: "060e2b34020501010d01020101020100")!,
+        Data(hex: "060e2b34020501010d01020101020400")!
+    ]
     private static let primerPackKey = Data(hex: "060e2b34020501010d01020101050100")!
-    private static let pictureDescriptorKey = Data(hex: "060e2b34025301010d01010101012800")!
+    private static let pictureDescriptorKeys: Set<Data> = [
+        Data(hex: "060e2b34025301010d01010101012800")!,
+        Data(hex: "060e2b34025301010d01010101012900")!
+    ]
 
     // SMPTE ST 377-1 primer mappings used by ExifTool/MediaInfo for these
     // registered local tags. The values are RDD 55 color-encoding ULs below.
@@ -47,7 +53,7 @@ nonisolated enum ARRIMXFColorEncoding {
         var reader = Reader(file: file, fileSize: end)
 
         let partition = try reader.klv(at: 0, limit: end)
-        guard partition.key == partitionPackKey, partition.value.count >= 88 else { throw Failure.malformed }
+        guard partitionPackKeys.contains(partition.key), partition.value.count >= 88 else { throw Failure.malformed }
         let partitionFields = try reader.bytes(at: partition.value.lowerBound, count: 40)
         let kagSize = UInt64(Self.uint32(partitionFields[4..<8]))
         let headerMetadataSize = Self.uint64(partitionFields[32..<40])
@@ -99,7 +105,7 @@ nonisolated enum ARRIMXFColorEncoding {
                     }
                     offset += 18
                 }
-            } else if item.key == pictureDescriptorKey {
+            } else if pictureDescriptorKeys.contains(item.key) {
                 // Large sets may contain 3D LUT data. Skip their payloads; color
                 // labels are expected in small capture metadata sets elsewhere.
                 if item.value.count <= 1024 * 1024,

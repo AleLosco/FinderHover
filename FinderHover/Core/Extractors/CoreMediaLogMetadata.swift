@@ -7,7 +7,6 @@ nonisolated enum CoreMediaLogMetadata {
     static func hdrFormat(tracks: [[CMFormatDescription]], color: VideoColorMetadata?) -> String? {
         var formats: [String] = []
         var allSDR = !tracks.isEmpty && tracks.allSatisfy { !$0.isEmpty }
-        let disputedTransfer = color?.state(.transfer) == .conflict
         for track in tracks {
             for desc in track {
                 let codec = CMFormatDescriptionGetMediaSubType(desc)
@@ -24,7 +23,6 @@ nonisolated enum CoreMediaLogMetadata {
                 if hasDolbyConfig || [0x64766831, 0x64766865, 0x64766131, 0x64766176].contains(codec) { // dvh1, dvhe, dva1, dvav
                     label = "Dolby Vision"
                 } else {
-                    guard !disputedTransfer else { continue }
                     switch transfer {
                     case "ITU_R_2100_HLG", "ARIB_STD_B67":
                         label = "HLG"

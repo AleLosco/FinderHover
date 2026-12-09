@@ -205,16 +205,23 @@ import Darwin
         precondition(temporal.samplesRead == 51 && model(temporal)?.state(.gamma) == .conflict)
         let noTables = box("moov", box("trak", box("mdia", box("minf", box("stbl", Data())))))
         do { _ = try parse(noTables); preconditionFailure("Missing sample table accepted") } catch {}
+        let withinValueLimit = (0..<128).map { String(format: "060e2b340401010d0e150001%08x", $0) }
+        let atBudget = try parse(movie([sample(withinValueLimit, [])]))
+        precondition(atBudget.observations.count == 128)
         let unknowns = (0..<129).map { String(format: "060e2b340401010d0e150001%08x", $0) }
         do {
             _ = try parse(movie([sample(unknowns, [])]))
             preconditionFailure("Distinct-value budget ignored")
-        } catch {}
+        } catch {
+            precondition(String(describing: error) == "budget", "Expected budget error, got \(error)")
+        }
         let largeSample = sample(Array(repeating: log2, count: 100), [cinema])
         do {
             _ = try parse(movie(Array(repeating: largeSample, count: 2100)))
             preconditionFailure("Read budget ignored")
-        } catch {}
+        } catch {
+            precondition(String(describing: error) == "budget", "Expected budget error, got \(error)")
+        }
         // Metadata in a sparse 1 GiB mdat is located via tables, not a payload scan.
         let gap = 1 << 30
         let sparse = movie([a], offsetAdjustment: gap)

@@ -54,6 +54,26 @@ struct DJIIntegrationTests {
               "DJI D-Log reaches gammaPresentation")
         check(dlogMeta?.colorMetadata?.gamutPresentation == nil, "DJI D-Log does not invent gamut")
 
+        // Timed djmd fixture routed through MediaExtractor verifies D-Log M presentation.
+        let djmdSample = pb(1, pb(1, pb(1, Data("dvtm_oq101.proto".utf8)) + pb(2, Data("02.01.13".utf8))))
+            + pb(2, pb(1, scalar(2, 0)) + pb(4, scalar(1, 19)))
+        let stsd = box("stsd", be(0) + be(1) + box("djmd", Data(repeating: 0, count: 6) + be(1, 2) + be(0)))
+        let stsz = box("stsz", be(0) + be(0) + be(1) + be(UInt64(djmdSample.count)))
+        let stsc = box("stsc", be(0) + be(1) + be(1) + be(1) + be(1))
+        let placeholderStco = box("stco", be(0) + be(1) + be(0))
+        let hdlr = box("hdlr", be(0) + be(0) + Data("meta".utf8))
+        let stbl = box("stbl", stsd + stsz + stsc + placeholderStco)
+        let moovPlaceholder = box("moov", box("trak", box("mdia", hdlr + box("minf", stbl))))
+        let mdatOffset = UInt64(moovPlaceholder.count + 8)
+        let stco = box("stco", be(0) + be(1) + be(mdatOffset))
+        let moov = box("moov", box("trak", box("mdia", hdlr + box("minf", box("stbl", stsd + stsz + stsc + stco)))))
+        let timedURL = try write("osmo360-dlogm.mp4", moov + box("mdat", djmdSample))
+        let timedMeta = await MediaExtractor.extractVideoMetadata(from: timedURL)
+        check(timedMeta?.djiColor?.colorConsensusMode == "D-Log M", "Timed djmd D-Log M consensus via MediaExtractor")
+        check(timedMeta?.colorMetadata?.gammaPresentation?.labelKey == "hover.video.Gamma"
+              && timedMeta?.colorMetadata?.gammaPresentation?.value == "D-Log M",
+              "Timed djmd D-Log M reaches gammaPresentation")
+
         // Conflicting QuickTime + djmd sources must not pick a single profile.
         let conflict = VideoColorMetadata(observations: [
             .init(origin: .djiQuickTime, field: .gamma, raw: "D-Log"),

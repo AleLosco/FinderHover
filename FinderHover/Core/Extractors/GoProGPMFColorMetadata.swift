@@ -222,6 +222,23 @@ nonisolated enum GoProGPMFColorMetadata {
             let stsdHeader = try reader.bytes(stsd.payload.lowerBound, 8)
             guard stsdHeader.prefix(4).allSatisfy({ $0 == 0 }),
                   number(stsdHeader, 4, 4) == descriptions.count else { throw Invalid.structure }
+            var selfContainedDataReferences: Set<Int>?
+            for dinf in minfChildren where dinf.type == 0x64696e66 {
+                let dinfChildren = try reader.boxes(dinf.payload)
+                let dref = try reader.unique(0x64726566, in: dinfChildren)
+                guard dref.payload.count >= 8 else { throw Invalid.structure }
+                let dh = try reader.bytes(dref.payload.lowerBound, 8)
+                let refs = try reader.boxes(dref.payload.lowerBound + 8..<dref.payload.upperBound)
+                guard dh.prefix(4).allSatisfy({ $0 == 0 }),
+                      number(dh, 4, 4) == refs.count else { throw Invalid.structure }
+                var validRefs = Set<Int>()
+                for (refIndex, ref) in refs.enumerated() where [0x75726c20, 0x616c6973].contains(ref.type) {
+                    if ref.payload.count == 4, number(try reader.bytes(ref.payload.lowerBound, 4), 0, 4) == 1 {
+                        validRefs.insert(refIndex + 1)
+                    }
+                }
+                selfContainedDataReferences = validRefs
+            }
             let sizesBox = try reader.unique(0x7374737a, in: tables)
             guard sizesBox.payload.count >= 12 else { throw Invalid.structure }
             let sizesHeader = try reader.bytes(sizesBox.payload.lowerBound, 12)
@@ -252,6 +269,12 @@ nonisolated enum GoProGPMFColorMetadata {
                 guard first >= 1, first <= chunkCount, first > (entries.last?.first ?? 0),
                       samples > 0, samples <= count, description > 0, description <= descriptions.count,
                       descriptions[description - 1].type == 0x67706d64 else { throw Invalid.structure }
+                if let validRefs = selfContainedDataReferences {
+                    let entry = descriptions[description - 1]
+                    guard entry.payload.count >= 8 else { throw Invalid.structure }
+                    let refIndex = Int(number(try reader.bytes(entry.payload.lowerBound + 6, 2), 0, 2))
+                    guard validRefs.contains(refIndex) else { throw Invalid.structure }
+                }
                 entries.append((first, samples))
             }
             guard entries[0].first == 1 else { throw Invalid.structure }

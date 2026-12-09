@@ -36,10 +36,8 @@ class ColorUIWiring(unittest.TestCase):
         view = (ROOT / "UI/Windows/HoverContentView.swift").read_text()
         model = (ROOT / "Core/Models/MediaMetadata.swift").read_text()
         self.assertIn("canonCRMCustomPicture", model)
-        self.assertIn("fields.add(\"hover.video.crmCustomPictureGamma\"", view)
-        self.assertIn("fields.add(\"hover.video.crmCustomPictureColorSpace\"", view)
-        for field in ["Gamma", "Gamut"]:
-            self.assertIn(f"when: settings.showVideo{field}", view)
+        self.assertIn("fields.add(\"hover.video.crmCustomPictureGamma\", value, when: settings.showVideoGamma)", view)
+        self.assertIn("fields.add(\"hover.video.crmCustomPictureColorSpace\", value, when: settings.showVideoGamut)", view)
         self.assertNotIn("cp.display(", view)
         self.assertIn("cp?.presentation(", view)
         for key in ["hover.video.crmCustomPictureGamma", "hover.video.crmCustomPictureColorSpace"]:
@@ -50,7 +48,7 @@ class ColorUIWiring(unittest.TestCase):
         for file in (ROOT / "Resources").glob("*.lproj/Localizable.strings"):
             for field in ["Gamma", "Gamut"]:
                 with self.subTest(language=file.parent.name, field=field):
-                    values = re.findall(r'"hover.video.' + field + r'"\s*=\s*"([^"]*)"', file.read_text())
+                    values = re.findall(r'"hover\.video\.' + re.escape(field) + r'"\s*=\s*"([^"]*)"', file.read_text())
                     self.assertEqual(len(values), 1)
                     self.assertTrue(values[0].strip())
 
@@ -132,7 +130,7 @@ class ColorUIWiring(unittest.TestCase):
         parser = (ROOT / "Core/Extractors/CanonAcquisitionMetadata.swift").read_text()
         self.assertIn("metadataExtractionTask?.cancel()", manager)
         self.assertNotIn("Task.detached", extractor)
-        self.assertIn("shouldCancel: { Task.isCancelled }", extractor)
+        self.assertIn("CanonAcquisitionMetadata.read(url, shouldCancel: { Task.isCancelled })", extractor)
         self.assertIn("if shouldCancel() { throw CancellationError() }", parser)
         crm = (ROOT / "Core/Extractors/CanonCRMCustomPicture.swift").read_text()
         self.assertIn("CanonCRMCustomPicture.read(url,shouldCancel:{Task.isCancelled})", extractor)

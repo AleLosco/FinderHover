@@ -30,6 +30,7 @@ class HoverManager: ObservableObject {
     private var lastMouseLocation: CGPoint = .zero
     private var metadataRequestToken: UInt64 = 0
     private var metadataExtractionTask: Task<Void, Never>?
+    private var pendingMetadataPath: String?
     private let settings = AppSettings.shared
     private var isTracking = false
 
@@ -310,8 +311,8 @@ class HoverManager: ObservableObject {
             return
         }
 
-        // No-op if we are already showing metadata for the same file
-        guard currentFileInfo?.path != filePath else { return }
+        // No-op if we are already showing or extracting metadata for the same file
+        guard currentFileInfo?.path != filePath, pendingMetadataPath != filePath else { return }
 
         // Do not leave the previous file's metadata visible while the new
         // asynchronous extraction is pending. The request token below prevents
@@ -319,6 +320,7 @@ class HoverManager: ObservableObject {
         hideHoverWindow()
         currentFileInfo = nil
         let requestToken = beginMetadataRequest()
+        pendingMetadataPath = filePath
         let extractionPolicy = FileInfo.MetadataExtractionPolicy.from(settings: settings)
 
         metadataExtractionTask = Task { [weak self] in
@@ -329,6 +331,7 @@ class HoverManager: ObservableObject {
                 DispatchQueue.main.async { [weak self] in
                     guard let self = self else { return }
                     guard self.isMetadataRequestCurrent(requestToken) else { return }
+                    self.pendingMetadataPath = nil
                     self.hideHoverWindow()
                     self.currentFileInfo = nil
                 }
@@ -338,20 +341,34 @@ class HoverManager: ObservableObject {
             DispatchQueue.main.async { [weak self] in
                 guard let self = self else { return }
                 guard self.isMetadataRequestCurrent(requestToken) else { return }
-                guard !self.mouseTracker.isMouseButtonDown else { return }
+                guard !self.mouseTracker.isMouseButtonDown else {
+                    self.pendingMetadataPath = nil
+                    return
+                }
 
-                // Final staleness gate: Quick Look not up and cursor still on this file.
+                // Final staleness gate: Quick Look not up, no context menu open, and cursor still on this file.
                 FinderInteraction.isQuickLookVisible { [weak self] quickLookVisible in
-                    guard let self = self, !quickLookVisible else { return }
+                    guard let self = self, !quickLookVisible else {
+                        self?.pendingMetadataPath = nil
+                        return
+                    }
                     guard self.isMetadataRequestCurrent(requestToken) else { return }
-                    FinderInteraction.getFileAtMousePosition(self.lastMouseLocation) { [weak self] currentPath in
-                        guard let self = self else { return }
+                    FinderInteraction.isContextMenuOpen(bypassCache: true) { [weak self] menuOpen in
+                        guard let self = self, !menuOpen else {
+                            self?.pendingMetadataPath = nil
+                            return
+                        }
                         guard self.isMetadataRequestCurrent(requestToken) else { return }
-                        guard currentPath == fileInfo.path else { return }
+                        FinderInteraction.getFileAtMousePosition(self.lastMouseLocation) { [weak self] currentPath in
+                            guard let self = self else { return }
+                            guard self.isMetadataRequestCurrent(requestToken) else { return }
+                            self.pendingMetadataPath = nil
+                            guard currentPath == fileInfo.path else { return }
 
-                        Logger.debug("Displaying hover for file: \(fileInfo.name)", subsystem: .ui)
-                        self.currentFileInfo = fileInfo
-                        self.showHoverWindow(at: location, with: fileInfo)
+                            Logger.debug("Displaying hover for file: \(fileInfo.name)", subsystem: .ui)
+                            self.currentFileInfo = fileInfo
+                            self.showHoverWindow(at: location, with: fileInfo)
+                        }
                     }
                 }
             }
@@ -437,6 +454,7 @@ class HoverManager: ObservableObject {
     private func beginMetadataRequest() -> UInt64 {
         metadataExtractionTask?.cancel()
         metadataExtractionTask = nil
+        pendingMetadataPath = nil
         metadataRequestToken &+= 1
         return metadataRequestToken
     }
@@ -445,6 +463,7 @@ class HoverManager: ObservableObject {
     private func invalidateMetadataRequests() {
         metadataExtractionTask?.cancel()
         metadataExtractionTask = nil
+        pendingMetadataPath = nil
         metadataRequestToken &+= 1
     }
 
