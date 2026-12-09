@@ -553,7 +553,8 @@ nonisolated enum MediaExtractor {
         guard let result else { return ([], []) }
         var observations: [VideoColorMetadata.Observation] = []
         var summaryOrigins = Set<VideoColorMetadata.Origin>()
-        let allowSummary = result.failure == nil && (result.colorConsensusMode != nil || result.conflicting)
+        let hasConflict = result.conflicting
+        let allowSummary = result.failure == nil && (result.colorConsensusMode != nil || hasConflict)
         for global in result.globals {
             let origin = VideoColorMetadata.Origin.djiQuickTime
             observations.append(VideoColorMetadata.Observation(origin: origin, field: .gamma, raw: global.raw))
@@ -563,7 +564,7 @@ nonisolated enum MediaExtractor {
             let schema = track.headers.first?.schema ?? "unknown"
             let origin = VideoColorMetadata.Origin.djiMetadata(schema: schema, track: track.index, complete: track.scanComplete)
             for item in track.observations {
-                let field: VideoColorMetadata.Field = (!result.conflicting && (item.raw == 0 || item.raw == 1)) ? .colorMode : .gamma
+                let field: VideoColorMetadata.Field = (!hasConflict && (item.raw == 0 || item.raw == 1)) ? .colorMode : .gamma
                 observations.append(VideoColorMetadata.Observation(origin: origin, field: field, raw: String(item.raw)))
             }
             if allowSummary, track.scanComplete, track.supported, track.declarationAtStart,
